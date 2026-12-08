@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Input Produk 4.20</title>
+<style>
+  :root {
+    --bg: #f4f5f2; --card: #ffffff; --ink: #1c2420; --muted: #66706a; --line: #d9ddd7;
+    --accent: #1f6f5b; --accent-ink: #ffffff; --bad: #b3412e; --err-bg: #fbe9e5; --shade: rgba(0,0,0,.5);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #151a17; --card: #1f2622; --ink: #e8ece8; --muted: #98a39c; --line: #35403a;
+      --accent: #4fb596; --accent-ink: #0f1a15; --bad: #e5806d; --err-bg: #3a2420; --shade: rgba(0,0,0,.7);
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 20px 16px 110px; }
+  h1 { font-size: 22px; margin: 0 0 16px; font-weight: 600; }
+  fieldset { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin: 0 0 16px; }
+  fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; background: none; }
+  legend { font-weight: 600; padding: 0 6px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+  .field { margin-bottom: 14px; }
+  .field:last-child { margin-bottom: 0; }
+  input { width: 100%; padding: 10px; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+  input:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .scan-row { display: flex; gap: 8px; }
+  #sku { font-size: 18px; letter-spacing: .5px; }
+  button { font: inherit; cursor: pointer; border-radius: 6px; padding: 10px 14px; border: 1px solid var(--line); background: var(--card); color: var(--ink); }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  button:disabled { opacity: .6; cursor: wait; }
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line); padding: 12px 16px; }
+  .bar-in { max-width: 720px; margin: 0 auto; display: flex; gap: 10px; }
+  .bar-in button { flex: 1; }
+  #err { margin: 0 0 16px; padding: 12px 14px; border-radius: 6px; background: var(--err-bg); color: var(--bad); display: none; }
+  #pinBox { display: flex; gap: 8px; align-items: end; }
+  #pinBox > div { flex: 1; }
+  #pinStatus { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+  #app:disabled { opacity: .45; }
+  .modal { position: fixed; inset: 0; background: var(--shade); display: none; align-items: center; justify-content: center; padding: 16px; z-index: 10; }
+  .modal.open { display: flex; }
+  .box { background: var(--card); border-radius: 10px; padding: 24px; width: 100%; max-width: 360px; text-align: center; }
+  .box h2 { margin: 0 0 8px; font-size: 18px; }
+  .box p { margin: 0 0 20px; color: var(--muted); }
+  .box button { width: 100%; }
+  #reader { width: 100%; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Input Produk</h1>
+
+  <fieldset>
+    <legend>Access PIN</legend>
+    <div id="pinBox">
+      <div>
+        <label for="pin">Masukkan PIN untuk membuka form</label>
+        <input id="pin" type="password" inputmode="numeric" autocomplete="off">
+      </div>
+      <button type="button" id="pinBtn" class="primary">Buka</button>
+      <button type="button" id="lockBtn" style="display:none">Kunci</button>
+    </div>
+    <p id="pinStatus">Form terkunci.</p>
+  </fieldset>
+
+  <div id="err" role="alert"></div>
+
+  <fieldset class="plain" id="app" disabled>
+    <fieldset>
+      <legend>Data produk</legend>
+      <div class="field">
+        <label for="sku">SKU</label>
+        <div class="scan-row">
+          <input id="sku" autocomplete="off" autocapitalize="characters" placeholder="Ketik atau scan SKU">
+          <button type="button" id="camBtn">Kamera</button>
+        </div>
+      </div>
+      <div class="field">
+        <label for="nama">Nama artikel</label>
+        <input id="nama" autocomplete="off" placeholder="Ketik nama artikel">
+      </div>
+    </fieldset>
+  </fieldset>
+</main>
+
+<div class="bar"><div class="bar-in">
+  <button type="button" id="save" class="primary" disabled>Input</button>
+</div></div>
+
+<!-- Popup sukses -->
+<div class="modal" id="okModal" role="dialog" aria-modal="true" aria-labelledby="okTitle">
+  <div class="box">
+    <h2 id="okTitle">Data berhasil diinput</h2>
+    <p id="okText"></p>
+    <button type="button" class="primary" id="okBtn">OK</button>
+  </div>
+</div>
+
+<!-- Scanner kamera -->
+<div class="modal" id="camModal" role="dialog" aria-modal="true" aria-label="Scan barcode">
+  <div class="box">
+    <div id="reader"></div>
+    <button type="button" id="camClose" style="margin-top:12px">Tutup</button>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script>
+  // ====== ISI BARIS INI (URL yang sama dengan webapp retur) ======
+  const API_URL = 'https://script.google.com/macros/s/AKfycby3Vd9jodr6xSSsp7N4unibwMTUOhX_azpP9iamptjv4gXlf-mQ-13MwE1NFV9ZzaLVLQ/exec';
+  // ===============================================================
+
+  const $ = id => document.getElementById(id);
+  let scanner = null, PIN = '';
+
+  function showErr(t) { const e = $('err'); e.textContent = t; e.style.display = 'block'; window.scrollTo({ top: 0, behavior: 'smooth' }); }
+  function clearErr() { $('err').style.display = 'none'; }
+
+  function resetForm() {
+    clearErr();
+    $('sku').value = '';
+    $('nama').value = '';
+    window.scrollTo({ top: 0 });
+    $('sku').focus();
+  }
+
+  async function post(body) {
+    // text/plain supaya tidak kena preflight CORS di Apps Script
+    const res = await fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(body)
+    });
+    return res.json();
+  }
+
+  async function save() {
+    clearErr();
+    const sku = $('sku').value.trim();
+    const nama = $('nama').value.trim();
+    if (!PIN) return showErr('Masukkan PIN dulu.');
+    if (!sku) return showErr('SKU wajib diisi.');
+    if (!nama) return showErr('Nama artikel wajib diisi.');
+
+    const btn = $('save');
+    btn.disabled = true; btn.textContent = 'Menyimpan...';
+    try {
+      const r = await post({ action: 'addProduk', pin: PIN, sku: sku, nama: nama });
+      if (!r.ok) {
+        if (/PIN/.test(r.error || '')) lock('PIN ditolak. Masukkan PIN lagi.');
+        throw new Error(r.error || 'Gagal menyimpan.');
+      }
+      $('okText').textContent = r.sku + ' - ' + r.nama;
+      $('okModal').classList.add('open');
+      $('okBtn').focus();
+    } catch (e) {
+      showErr(e.message || 'Gagal menyimpan. Cek koneksi lalu coba lagi.');
+    } finally {
+      btn.disabled = !PIN; btn.textContent = 'Input';
+    }
+  }
+
+  // Tombol OK: tutup popup dan kosongkan form
+  $('okBtn').onclick = () => { $('okModal').classList.remove('open'); resetForm(); };
+
+  // Scanner fisik biasanya mengetik lalu menekan Enter
+  $('sku').addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); $('nama').focus(); }
+  });
+  $('nama').addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); save(); }
+  });
+
+  // Scan pakai kamera (hanya mengisi kotak SKU)
+  async function openCam() {
+    $('camModal').classList.add('open');
+    try {
+      scanner = new Html5Qrcode('reader');
+      await scanner.start(
+        { facingMode: 'environment' },
+        { fps: 10, qrbox: { width: 260, height: 160 } },
+        txt => { $('sku').value = txt.trim(); closeCam(); $('nama').focus(); }
+      );
+    } catch (e) {
+      closeCam();
+      showErr('Kamera tidak bisa dibuka. Izinkan akses kamera atau pakai scanner/ketik manual.');
+    }
+  }
+  async function closeCam() {
+    $('camModal').classList.remove('open');
+    if (scanner) { try { await scanner.stop(); scanner.clear(); } catch (_) {} scanner = null; }
+  }
+  $('camBtn').onclick = openCam;
+  $('camClose').onclick = closeCam;
+  $('save').onclick = save;
+
+  // ===== PIN =====
+  function unlock() {
+    $('app').disabled = false;
+    $('save').disabled = false;
+    $('pinBox').querySelector('div').style.display = 'none';
+    $('pinBtn').style.display = 'none';
+    $('lockBtn').style.display = '';
+    $('pinStatus').textContent = 'Form terbuka.';
+    $('sku').focus();
+  }
+  function lock(msg) {
+    PIN = '';
+    try { sessionStorage.removeItem('pin'); } catch (_) {}
+    $('app').disabled = true;
+    $('save').disabled = true;
+    $('pinBox').querySelector('div').style.display = '';
+    $('pinBtn').style.display = '';
+    $('lockBtn').style.display = 'none';
+    $('pin').value = '';
+    $('pinStatus').textContent = msg || 'Form terkunci.';
+  }
+  async function tryPin() {
+    const pin = $('pin').value.trim();
+    if (!pin) return;
+    $('pinBtn').disabled = true; $('pinStatus').textContent = 'Memeriksa...';
+    try {
+      const r = await post({ action: 'verify', pin: pin });
+      if (!r.ok) throw new Error(r.error || 'PIN salah.');
+      PIN = pin;
+      try { sessionStorage.setItem('pin', pin); } catch (_) {}
+      unlock();
+    } catch (e) {
+      $('pinStatus').textContent = e.message || 'Gagal memeriksa PIN.';
+    } finally { $('pinBtn').disabled = false; }
+  }
+  $('pinBtn').onclick = tryPin;
+  $('pin').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); tryPin(); } });
+  $('lockBtn').onclick = () => lock('Form terkunci.');
+
+  lock();
+  // buka otomatis kalau PIN masih tersimpan di tab ini
+  (async () => {
+    let saved = '';
+    try { saved = sessionStorage.getItem('pin') || ''; } catch (_) {}
+    if (!saved) { $('pin').focus(); return; }
+    try { const r = await post({ action: 'verify', pin: saved }); if (r.ok) { PIN = saved; unlock(); return; } } catch (_) {}
+    lock();
+  })();
+</script>
+</body>
+</html>
