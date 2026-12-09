@@ -47,11 +47,16 @@
   .box p { margin: 0 0 20px; color: var(--muted); }
   .box button { width: 100%; }
   #reader { width: 100%; }
+  .rrow { padding: 8px 0; border-top: 1px solid var(--line); }
+  .rrow:first-child { border-top: 0; padding-top: 0; }
+  .rrow .nm { font-weight: 600; overflow-wrap: anywhere; }
+  .rrow .sk { font-size: 13px; color: var(--muted); }
+  .empty { color: var(--muted); }
 </style>
 </head>
 <body>
 <main>
-  <h1>Input Produk</h1>
+  <h1>Input Produk 4.20</h1>
 
   <fieldset>
     <legend>Access PIN</legend>
@@ -80,8 +85,13 @@
       </div>
       <div class="field">
         <label for="nama">Nama artikel</label>
-        <input id="nama" autocomplete="off" placeholder="Ketik nama artikel">
+        <input id="nama" autocomplete="off" autocapitalize="words" placeholder="Ketik nama artikel">
       </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>History</legend>
+      <div id="recent"><div class="empty">Memuat...</div></div>
     </fieldset>
   </fieldset>
 </main>
@@ -110,7 +120,7 @@
 <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <script>
   // ====== ISI BARIS INI (URL yang sama dengan webapp retur) ======
-  const API_URL = 'https://script.google.com/macros/s/AKfycby3Vd9jodr6xSSsp7N4unibwMTUOhX_azpP9iamptjv4gXlf-mQ-13MwE1NFV9ZzaLVLQ/exec';
+  const API_URL = 'https://script.google.com/macros/s/AKfycbyN_Cs0obmcm6vxuO9rAg3kk7VnjvDIQvgSxDzGyPpvpu2D5MltLGeDNUFN6fIVHYzLgw/exec';
   // ===============================================================
 
   const $ = id => document.getElementById(id);
@@ -127,6 +137,34 @@
     $('sku').focus();
   }
 
+  // Huruf pertama tiap kata jadi kapital (huruf lainnya dibiarkan apa adanya)
+  function titleCase(s) {
+    return s.replace(/(^|\s)(\p{Ll})/gu, (m, a, b) => a + b.toUpperCase());
+  }
+
+  function renderRecent(list) {
+    const box = $('recent');
+    box.innerHTML = '';
+    if (!Array.isArray(list) || !list.length) { box.innerHTML = '<div class="empty">Belum ada data.</div>'; return; }
+    list.forEach(it => {
+      const row = document.createElement('div'); row.className = 'rrow';
+      const n = document.createElement('div'); n.className = 'nm'; n.textContent = it.nama;
+      const s = document.createElement('div'); s.className = 'sk'; s.textContent = it.sku;
+      row.append(n, s);
+      box.appendChild(row);
+    });
+  }
+
+  async function loadRecent() {
+    try {
+      const r = await post({ action: 'recent', pin: PIN });
+      if (r.ok) renderRecent(r.recent);
+      else $('recent').innerHTML = '<div class="empty">Daftar belum bisa dimuat.</div>';
+    } catch (_) {
+      $('recent').innerHTML = '<div class="empty">Daftar belum bisa dimuat.</div>';
+    }
+  }
+
   async function post(body) {
     // text/plain supaya tidak kena preflight CORS di Apps Script
     const res = await fetch(API_URL, {
@@ -140,7 +178,7 @@
   async function save() {
     clearErr();
     const sku = $('sku').value.trim();
-    const nama = $('nama').value.trim();
+    const nama = titleCase($('nama').value.trim());
     if (!PIN) return showErr('Masukkan PIN dulu.');
     if (!sku) return showErr('SKU wajib diisi.');
     if (!nama) return showErr('Nama artikel wajib diisi.');
@@ -154,6 +192,7 @@
         throw new Error(r.error || 'Gagal menyimpan.');
       }
       $('okText').textContent = r.sku + ' - ' + r.nama;
+      if (r.recent) renderRecent(r.recent);
       $('okModal').classList.add('open');
       $('okBtn').focus();
     } catch (e) {
@@ -172,6 +211,13 @@
   });
   $('nama').addEventListener('keydown', e => {
     if (e.key === 'Enter') { e.preventDefault(); save(); }
+  });
+
+  // Auto kapital huruf pertama tiap kata saat mengetik (posisi kursor dijaga)
+  $('nama').addEventListener('input', e => {
+    const el = e.target, a = el.selectionStart, b = el.selectionEnd;
+    const v = titleCase(el.value);
+    if (v !== el.value) { el.value = v; el.setSelectionRange(a, b); }
   });
 
   // Scan pakai kamera (hanya mengisi kotak SKU)
@@ -206,6 +252,7 @@
     $('lockBtn').style.display = '';
     $('pinStatus').textContent = 'Form terbuka.';
     $('sku').focus();
+    loadRecent();
   }
   function lock(msg) {
     PIN = '';
