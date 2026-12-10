@@ -251,6 +251,20 @@
       { fps: 10, qrbox: { width: 260, height: 160 } },
       txt => { $('sku').value = txt.trim(); closeCam(); $('nama').focus(); }
     );
+    enableAutofocus();
+  }
+
+  // Autofokus terus-menerus (kalau didukung kamera), berlaku untuk semua pilihan kamera
+  async function enableAutofocus() {
+    try {
+      const v = document.querySelector('#reader video');
+      const track = v && v.srcObject && v.srcObject.getVideoTracks()[0];
+      if (!track || !track.getCapabilities) return;
+      const caps = track.getCapabilities();
+      if (caps.focusMode && caps.focusMode.indexOf('continuous') !== -1) {
+        await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
+      }
+    } catch (_) {}
   }
 
   // Jalankan scanner dengan pilihan tertentu; kalau gagal (mis. kamera tersimpan sudah tidak ada) balik ke otomatis
