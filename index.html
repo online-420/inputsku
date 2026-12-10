@@ -25,8 +25,8 @@
   label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
   .field { margin-bottom: 14px; }
   .field:last-child { margin-bottom: 0; }
-  input { width: 100%; padding: 10px; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
-  input:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  input, select { width: 100%; padding: 10px; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+  input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .scan-row { display: flex; gap: 8px; }
   #sku { font-size: 18px; letter-spacing: .5px; }
   button { font: inherit; cursor: pointer; border-radius: 6px; padding: 10px 14px; border: 1px solid var(--line); background: var(--card); color: var(--ink); }
@@ -47,6 +47,8 @@
   .box p { margin: 0 0 20px; color: var(--muted); }
   .box button { width: 100%; }
   #reader { width: 100%; }
+  .camsel { text-align: left; margin-bottom: 12px; }
+  .camsel label { margin-bottom: 4px; }
   .rrow { padding: 8px 0; border-top: 1px solid var(--line); }
   .rrow:first-child { border-top: 0; padding-top: 0; }
   .rrow .nm { font-weight: 600; overflow-wrap: anywhere; }
@@ -112,6 +114,10 @@
 <!-- Scanner kamera -->
 <div class="modal" id="camModal" role="dialog" aria-modal="true" aria-label="Scan barcode">
   <div class="box">
+    <div class="camsel">
+      <label for="camSelect">Pilih kamera</label>
+      <select id="camSelect"><option value="auto">Otomatis</option></select>
+    </div>
     <div id="reader"></div>
     <button type="button" id="camClose" style="margin-top:12px">Tutup</button>
   </div>
@@ -221,23 +227,88 @@
   });
 
   // Scan pakai kamera (hanya mengisi kotak SKU)
+  // Pilihan kamera disimpan per perangkat (localStorage): 'auto' = kamera belakang otomatis, selain itu = deviceId kamera
+  const CAM_KEY = 'camPref';
+  function getCamPref() { try { return localStorage.getItem(CAM_KEY) || 'auto'; } catch (_) { return 'auto'; } }
+  function setCamPref(v) { try { localStorage.setItem(CAM_KEY, v); } catch (_) {} }
+
+  async function stopScanner() {
+    if (!scanner) return;
+    const s = scanner; scanner = null;
+    try { await s.stop(); } catch (_) {}
+    try { s.clear(); } catch (_) {}
+  }
+
+  async function startScanner(pref) {
+    scanner = new Html5Qrcode('reader');
+    const cam = pref === 'auto' ? { facingMode: 'environment' } : pref;
+    await scanner.start(
+      cam,
+      { fps: 10, qrbox: { width: 260, height: 160 } },
+      txt => { $('sku').value = txt.trim(); closeCam(); $('nama').focus(); }
+    );
+  }
+
+  // Jalankan scanner dengan pilihan tertentu; kalau gagal (mis. kamera tersimpan sudah tidak ada) balik ke otomatis
+  async function launch(pref) {
+    try {
+      await startScanner(pref);
+      return pref;
+    } catch (e) {
+      await stopScanner();
+      if (pref === 'auto') throw e;
+      setCamPref('auto');
+      await startScanner('auto');
+      return 'auto';
+    }
+  }
+
+  // Daftar kamera baru ada labelnya setelah izin kamera diberikan, jadi diisi setelah scanner jalan
+  async function fillCamList(pref) {
+    const sel = $('camSelect');
+    let cams = [];
+    try { cams = await Html5Qrcode.getCameras(); } catch (_) {}
+    sel.innerHTML = '';
+    const auto = document.createElement('option');
+    auto.value = 'auto'; auto.textContent = 'Otomatis (kamera belakang)';
+    sel.appendChild(auto);
+    cams.forEach((c, i) => {
+      const o = document.createElement('option');
+      o.value = c.id; o.textContent = c.label || ('Kamera ' + (i + 1));
+      sel.appendChild(o);
+    });
+    sel.value = pref;
+    if (sel.value !== pref) { sel.value = 'auto'; setCamPref('auto'); }
+  }
+
   async function openCam() {
     $('camModal').classList.add('open');
     try {
-      scanner = new Html5Qrcode('reader');
-      await scanner.start(
-        { facingMode: 'environment' },
-        { fps: 10, qrbox: { width: 260, height: 160 } },
-        txt => { $('sku').value = txt.trim(); closeCam(); $('nama').focus(); }
-      );
+      const used = await launch(getCamPref());
+      await fillCamList(used);
     } catch (e) {
       closeCam();
       showErr('Kamera tidak bisa dibuka. Izinkan akses kamera atau pakai scanner/ketik manual.');
     }
   }
+
+  $('camSelect').onchange = async () => {
+    const sel = $('camSelect'), v = sel.value;
+    setCamPref(v);
+    sel.disabled = true;
+    await stopScanner();
+    try {
+      const used = await launch(v);
+      if (used !== v) sel.value = used;
+    } catch (e) {
+      closeCam();
+      showErr('Kamera tidak bisa dibuka. Coba pilih kamera lain atau pakai scanner/ketik manual.');
+    } finally { sel.disabled = false; }
+  };
+
   async function closeCam() {
     $('camModal').classList.remove('open');
-    if (scanner) { try { await scanner.stop(); scanner.clear(); } catch (_) {} scanner = null; }
+    await stopScanner();
   }
   $('camBtn').onclick = openCam;
   $('camClose').onclick = closeCam;
