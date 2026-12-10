@@ -49,6 +49,9 @@
   #reader { width: 100%; }
   .camsel { text-align: left; margin-bottom: 12px; }
   .camsel label { margin-bottom: 4px; }
+  #zoomRow { display: none; margin-top: 10px; }
+  #zoomRange { padding: 0; border: 0; background: none; }
+  #camHint { display: block; margin-top: 6px; font-size: 12px; color: var(--muted); }
   .rrow { padding: 8px 0; border-top: 1px solid var(--line); }
   .rrow:first-child { border-top: 0; padding-top: 0; }
   .rrow .nm { font-weight: 600; overflow-wrap: anywhere; }
@@ -117,6 +120,11 @@
     <div class="camsel">
       <label for="camSelect">Pilih kamera</label>
       <select id="camSelect"><option value="auto">Otomatis</option></select>
+      <small id="camHint"></small>
+      <div id="zoomRow">
+        <label for="zoomRange">Zoom <span id="zoomVal"></span></label>
+        <input type="range" id="zoomRange">
+      </div>
     </div>
     <div id="reader"></div>
     <button type="button" id="camClose" style="margin-top:12px">Tutup</button>
@@ -241,12 +249,40 @@
 
   async function startScanner(pref) {
     scanner = new Html5Qrcode('reader');
-    const cam = pref === 'auto' ? { facingMode: 'environment' } : pref;
+    const cam = pref === 'auto' ? { facingMode: 'environment' }
+              : pref === 'back' ? { facingMode: { exact: 'environment' } }
+              : pref;
     await scanner.start(
       cam,
       { fps: 10, qrbox: { width: 260, height: 160 } },
       txt => { $('sku').value = txt.trim(); closeCam(); $('nama').focus(); }
     );
+    setupZoom();
+  }
+
+  // Zoom (disimpan per perangkat). Berguna kalau browser hanya mengenali 1 kamera / lensa wide
+  const ZOOM_KEY = 'camZoom';
+  function getZoomPref() { try { const v = parseFloat(localStorage.getItem(ZOOM_KEY)); return isNaN(v) ? null : v; } catch (_) { return null; } }
+  function setZoomPref(v) { try { localStorage.setItem(ZOOM_KEY, String(v)); } catch (_) {} }
+  function setupZoom() {
+    const row = $('zoomRow'), r = $('zoomRange');
+    row.style.display = 'none';
+    try {
+      const z = scanner.getRunningTrackCameraCapabilities().zoomFeature();
+      if (!z.isSupported()) return;
+      r.min = z.min(); r.max = z.max(); r.step = z.step() || 0.1;
+      let v = getZoomPref();
+      if (v === null || v < z.min() || v > z.max()) v = z.min();
+      r.value = v; $('zoomVal').textContent = Number(v).toFixed(1) + 'x';
+      z.apply(v).catch(() => {});
+      r.oninput = () => {
+        const n = parseFloat(r.value);
+        $('zoomVal').textContent = n.toFixed(1) + 'x';
+        z.apply(n).catch(() => {});
+        setZoomPref(n);
+      };
+      row.style.display = 'block';
+    } catch (_) {}
   }
 
   // Jalankan scanner dengan pilihan tertentu; kalau gagal (mis. kamera tersimpan sudah tidak ada) balik ke otomatis
@@ -272,6 +308,12 @@
     const auto = document.createElement('option');
     auto.value = 'auto'; auto.textContent = 'Otomatis (kamera belakang)';
     sel.appendChild(auto);
+    const back = document.createElement('option');
+    back.value = 'back'; back.textContent = 'Belakang (paksa)';
+    sel.appendChild(back);
+    $('camHint').textContent = cams.length <= 2
+      ? 'Browser hanya mengenali ' + cams.length + ' kamera di hp ini. Coba "Belakang (paksa)" atau atur zoom.'
+      : '';
     cams.forEach((c, i) => {
       const o = document.createElement('option');
       o.value = c.id; o.textContent = c.label || ('Kamera ' + (i + 1));
