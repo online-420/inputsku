@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Input Produk 4.20</title>
-<style>
+
+
+  
+  <style>
   :root {
     --bg: #f4f5f2; --card: #ffffff; --ink: #1c2420; --muted: #66706a; --line: #d9ddd7;
     --accent: #1f6f5b; --accent-ink: #ffffff; --bad: #b3412e; --err-bg: #fbe9e5; --shade: rgba(0,0,0,.5);
@@ -55,6 +58,13 @@
   .rrow .nm { font-weight: 600; overflow-wrap: anywhere; }
   .rrow .sk { font-size: 13px; color: var(--muted); }
   .empty { color: var(--muted); }
+
+.hasil { margin-top: 12px; padding: 10px 12px; border-radius: 6px; border: 1px solid var(--line); display: none; overflow-wrap: anywhere; }
+.hasil.ok, .hasil.no { display: block; }
+.hasil.ok { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.hasil.no { color: var(--muted); }
+.hasil.err { display: block; background: var(--err-bg); color: var(--bad); border-color: var(--bad); }
+    
 </style>
 </head>
 <body>
@@ -92,6 +102,19 @@
       </div>
     </fieldset>
 
+<fieldset>
+  <legend>Cari SKU</legend>
+  <div class="field">
+    <label for="cariSku">Cek apakah SKU sudah tercatat</label>
+    <div class="scan-row">
+      <input id="cariSku" autocomplete="off" autocapitalize="characters" placeholder="Ketik atau scan SKU">
+      <button type="button" id="cariCam">Kamera</button>
+    </div>
+  </div>
+  <button type="button" id="cariBtn" class="primary" style="width:100%">Cari</button>
+  <div id="cariHasil" class="hasil" role="status"></div>
+</fieldset>
+    
     <fieldset>
       <legend>10 produk terakhir</legend>
       <div id="recent"><div class="empty">Memuat...</div></div>
@@ -132,8 +155,9 @@
   // ==================================================================================
 
   const $ = id => document.getElementById(id);
-  let scanner = null, PIN = '';
+  let scanner = null, PIN = '', scanTarget = 'input';
 
+  
   function showErr(t) { const e = $('err'); e.textContent = t; e.style.display = 'block'; window.scrollTo({ top: 0, behavior: 'smooth' }); }
   function clearErr() { $('err').style.display = 'none'; }
 
@@ -249,7 +273,12 @@
     await scanner.start(
       cam,
       { fps: 10, qrbox: { width: 260, height: 160 } },
-      txt => { $('sku').value = txt.trim(); closeCam(); $('nama').focus(); }
+      txt => {
+  const v = txt.trim();
+  closeCam();
+  if (scanTarget === 'cari') { $('cariSku').value = v; cari(); }
+  else { $('sku').value = v; $('nama').focus(); }
+}
     );
     enableAutofocus();
   }
@@ -310,8 +339,9 @@
     if (sel.value !== pref) { sel.value = 'auto'; setCamPref('auto'); }
   }
 
-  async function openCam() {
-    $('camModal').classList.add('open');
+  async function openCam(target) {
+  scanTarget = target || 'input';
+  $('camModal').classList.add('open');
     try {
       const used = await launch(getCamPref());
       await fillCamList(used);
@@ -339,10 +369,41 @@
     $('camModal').classList.remove('open');
     await stopScanner();
   }
-  $('camBtn').onclick = openCam;
+  $('camBtn').onclick = () => openCam('input');
+  $('cariCam').onclick = () => openCam('cari');
   $('camClose').onclick = closeCam;
   $('save').onclick = save;
 
+
+  // ===== CARI SKU =====
+async function cari() {
+  const sku = $('cariSku').value.trim();
+  const box = $('cariHasil');
+  if (!sku) { box.className = 'hasil'; box.textContent = ''; return; }
+  $('cariBtn').disabled = true;
+  box.className = 'hasil no'; box.textContent = 'Mencari...';
+  try {
+    const r = await post({ action: 'cari', pin: PIN, sku: sku });
+    if (!r.ok) {
+      if (/PIN/.test(r.error || '')) lock('PIN ditolak. Masukkan PIN lagi.');
+      throw new Error(r.error || 'Gagal mencari.');
+    }
+    if (r.found) {
+      box.className = 'hasil ok';
+      box.textContent = 'Sudah tercatat: ' + r.sku + ' - ' + r.nama + ' (baris ' + r.row + ')';
+    } else {
+      box.className = 'hasil no';
+      box.textContent = 'Belum tercatat: ' + r.sku;
+    }
+  } catch (e) {
+    box.className = 'hasil err';
+    box.textContent = e.message || 'Gagal mencari. Cek koneksi lalu coba lagi.';
+  } finally { $('cariBtn').disabled = false; }
+}
+$('cariBtn').onclick = cari;
+$('cariSku').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); cari(); } });
+
+  
   // ===== PIN =====
   function unlock() {
     $('app').disabled = false;
